@@ -76,11 +76,16 @@ print("%s|%s | boot=%s seq=%s | T=%sC H=%s%% soil=%s%% lux=%s pump=%s alarm=%s" 
             MAX(seq)-MIN(seq)+1-COUNT(DISTINCT seq) AS missing, MAX(received_at) AS last_rx
             FROM telemetry WHERE device_id='$SAEMS_DEVICE' GROUP BY boot_id ORDER BY last_rx DESC LIMIT 3;\""
         echo "missing = 0 means no record was lost for that boot." ;;
-    broker-stop)
-        pi 'sudo systemctl stop saems-mqtt && systemctl is-active saems-mqtt || true'
-        echo "Broker stopped: the device should keep sampling offline (LED yellow, pending grows)." ;;
-    broker-start)
-        pi 'sudo systemctl start saems-mqtt && systemctl is-active saems-mqtt'
-        echo "Broker started: the device should resend its backlog (LED purple, then green)." ;;
+    broker-stop|broker-start)
+        verb="${action#broker-}"; want=$([[ "$verb" == stop ]] && echo inactive || echo active)
+        # -t: sudo on the Pi asks for the admin password in this terminal.
+        ssh -t -o ConnectTimeout=10 "$SAEMS_PI" "sudo systemctl $verb saems-mqtt" || true
+        got="$(pi 'systemctl is-active saems-mqtt' || true)"
+        [[ "$got" == "$want" ]] || die "saems-mqtt is '$got', not '$want' (wrong sudo password?)."
+        if [[ "$verb" == stop ]]; then
+            echo "Broker stopped: the device should keep sampling offline (LED yellow, pending grows)."
+        else
+            echo "Broker started: the device should resend its backlog (LED purple, then green)."
+        fi ;;
     *) echo "Unknown action: $action" >&2; usage 1 ;;
 esac

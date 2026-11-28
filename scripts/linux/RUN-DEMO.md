@@ -71,7 +71,7 @@ scripts/linux/phone_network.sh restore
 ## 4. Bài test Giai đoạn 4 của PRD: mất server → offline → gửi bù
 
 ```bash
-scripts/linux/run_server.sh broker-stop  # giả lập server sập
+scripts/linux/run_server.sh broker-stop  # giả lập server sập; hỏi mật khẩu sudo của user admin trên Pi
 ```
 
 1. T1: ESP32 vẫn lấy mẫu, `pending` tăng; LED **vàng nhấp nháy**. T2 báo không có bản ghi mới.
