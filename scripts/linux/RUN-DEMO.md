@@ -99,18 +99,24 @@ Dashboard có chip cảnh báo, T2 cột `alarm` khác 0. Trả ngưỡng về c
 
 ## 6. Đổi chế độ năng lượng (không flash lại)
 
-Qua app (BLE/AP) hoặc từ laptop đã nối Wi-Fi `SAEMS-farm-01`:
+Nên đổi **qua server**: lệnh được lưu trên server (MQTT retained), ESP32 nhận ngay lần nối
+MQTT kế tiếp, kể cả khi đang Deep Sleep. Không cần nối Wi-Fi AP, laptop vẫn ở Wi-Fi thường.
 
 ```bash
-nmcli dev wifi connect SAEMS-farm-01 --ask
-scripts/linux/device_ap.sh power                # đọc mode hiện tại
-scripts/linux/device_ap.sh power light          # Light Sleep
-scripts/linux/device_ap.sh power battery 60     # Deep Sleep, chu kỳ 60 s
-scripts/linux/device_ap.sh power direct 10      # trở lại Direct
+scripts/linux/run_server.sh power                # đọc mode/chu kỳ server đang quản lý
+scripts/linux/run_server.sh power light          # Light Sleep, giữ chu kỳ cũ
+scripts/linux/run_server.sh power battery 60     # Deep Sleep, chu kỳ 60 s
+scripts/linux/run_server.sh power direct 10      # trở lại Direct, chu kỳ 10 s
 ```
 
-Mode áp dụng ở chu kỳ lấy mẫu kế tiếp, T1 in dòng `Power profile`. Ở Battery, ESP32 chỉ thức
-trong cửa sổ ngắn; gọi lệnh lúc nó đang thức, và ngắt BLE để nó được ngủ.
+Lệnh chờ tới khi `sync_state = applied` (ở Battery có thể mất tới một chu kỳ ngủ) và giữ nguyên
+ngưỡng đã lưu. Trên app: nguồn **Server** → **Thiết bị → Ngưỡng & chu kỳ** → **Chế độ năng
+lượng** → Lưu. T1 in dòng `Power profile` ở chu kỳ lấy mẫu kế tiếp.
+
+Đổi trực tiếp qua Wi-Fi AP (`device_ap.sh power ...`) chỉ dùng được khi không có server, và ở
+Battery thì AP chỉ bật trong cửa sổ thức vài giây nên rất khó nối kịp. Ngoài ra, khi server
+đang quản lý `power_mode`, mode đổi qua BLE/AP sẽ bị cấu hình của server ghi đè ngay lần
+ESP32 nối lại MQTT.
 
 ## 7. Hiệu chuẩn cảm biến đất (khi có que đo hoạt động)
 
