@@ -25,6 +25,10 @@
 
 #define BLE_JSON_SIZE 1024
 #define BLE_FRAME_HEADER_SIZE 4
+/* Below this ATT MTU a telemetry document needs ~40 notifications, which
+ * exhausts the NimBLE mbuf pool and starves the phone's own MTU request.
+ * Phones exchange MTU right after connecting, so wait for it. */
+#define BLE_MIN_NOTIFY_MTU 64U
 
 static const char *TAG = "BLE_MANAGER";
 static ble_manager_t *active_manager;
@@ -37,6 +41,8 @@ static uint16_t next_message_id = 1;
 static uint32_t pairing_passkey;
 /* CCCD enabled before the link was authenticated; honoured after pairing. */
 static bool subscribe_pending;
+/* Subscribed (often restored from the bond) before the MTU exchange. */
+static bool initial_notify_pending;
 void ble_store_config_init(void);
 
 static const ble_uuid128_t service_uuid = BLE_UUID128_INIT(
@@ -231,6 +237,14 @@ static void notify_latest_telemetry(void)
     if (active_manager->callbacks.latest_telemetry == NULL) {
         return;
     }
+    uint16_t mtu = ble_att_mtu(active_manager->connection_handle);
+    if (mtu < BLE_MIN_NOTIFY_MTU) {
+        initial_notify_pending = true;
+        ESP_LOGI(TAG, "Initial telemetry notify deferred until MTU exchange (mtu=%u)",
+                 (unsigned)mtu);
+        return;
+    }
+    initial_notify_pending = false;
     char latest[BLE_JSON_SIZE];
     if (active_manager->callbacks.latest_telemetry(
             active_manager->callbacks.context, latest, sizeof(latest)) !=
@@ -267,6 +281,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         active_manager->connected = false;
         active_manager->subscribed = false;
         subscribe_pending = false;
+        initial_notify_pending = false;
         active_manager->connection_handle = BLE_HS_CONN_HANDLE_NONE;
         ESP_LOGI(TAG, "BLE disconnected; advertising resumed");
         advertise();
@@ -298,6 +313,12 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         return 0;
     case BLE_GAP_EVENT_ADV_COMPLETE:
         advertise();
+        return 0;
+    case BLE_GAP_EVENT_MTU:
+        ESP_LOGI(TAG, "BLE MTU=%u", (unsigned)event->mtu.value);
+        if (initial_notify_pending && active_manager->subscribed) {
+            notify_latest_telemetry();
+        }
         return 0;
     case BLE_GAP_EVENT_ENC_CHANGE: {
         struct ble_gap_conn_desc connection;
@@ -432,6 +453,9 @@ esp_err_t ble_manager_notify_telemetry(
 
     size_t payload_length = strlen(payload);
     uint16_t mtu = ble_att_mtu(manager->connection_handle);
+    if (mtu < BLE_MIN_NOTIFY_MTU) {
+        return ESP_ERR_INVALID_STATE;
+    }
     size_t chunk_size = mtu > BLE_FRAME_HEADER_SIZE + 3
                             ? mtu - BLE_FRAME_HEADER_SIZE - 3
                             : 16;
