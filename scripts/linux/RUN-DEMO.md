@@ -32,6 +32,19 @@ scripts/linux/run_device.sh monitor      # T1: log ESP32 (thoát: Ctrl+])
 scripts/linux/run_server.sh watch        # T2: mỗi bản ghi mới về server một dòng
 ```
 
+Chứng minh có server thật (mở thêm khi cần):
+
+```bash
+scripts/linux/run_server.sh logs         # T3: log broker, ingestor, API trên Pi (journalctl)
+scripts/linux/run_server.sh db           # T4: 5 dòng mới nhất trong SQLite trên Pi, received_at do Pi ghi
+```
+
+- Dashboard web của server: <https://admin.tailb1f0ba.ts.net/> (đăng nhập user `admin`). Mở
+  được từ máy bất kỳ có Internet, kể cả điện thoại chỉ dùng 4G.
+- Tài liệu API (OpenAPI/Swagger, cũng cần đăng nhập): <https://admin.tailb1f0ba.ts.net/docs#/>.
+
+Cùng một `seq` phải xuất hiện lần lượt ở T1 → T3 → T4 → app/dashboard.
+
 ## 1. Online: ESP32 → MQTT TLS → Pi → HTTPS → App
 
 1. App: đăng nhập `admin` (mật khẩu đặt trên Pi bằng `auth.py set-password`).
