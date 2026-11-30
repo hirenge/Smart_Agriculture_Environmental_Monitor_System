@@ -7,7 +7,11 @@ param(
     [ValidateRange(1,3600)][int]$Interval = 10
 )
 $ErrorActionPreference = 'Stop'
-$saemsAdb = 'C:\Users\Tien An\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+$saemsAdb = @(
+    'D:\SAEMS_Tools\Android\Sdk\platform-tools\adb.exe',
+    (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
+    'adb.exe'
+) | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
 $saemsRepo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 function Get-SaemsNodes {
     & $saemsAdb -s $Serial shell uiautomator dump /sdcard/saems-debug-ui.xml | Out-Null

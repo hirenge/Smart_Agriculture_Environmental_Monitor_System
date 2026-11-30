@@ -1,389 +1,189 @@
-# RUN DEMO SAEMS: Device → Server → App
+# RUN DEMO SAEMS trên Windows: Device → Server → App
 
-Cập nhật: 2026-10-10. Tài liệu này là luồng chạy chính cho ESP32-S3, mini-server
-Pi 4, app Android, BLE, Wi-Fi AP, offline sync và Power Manager.
-
-## 0. Chọn đúng terminal
-
-Thư mục làm việc:
-
-```text
-E:\Code\C++\ESP32S3_SAEMS\Smart_Agriculture_Environmental_Monitor_System\merge_github
-```
-
-Khuyến nghị dùng **PowerShell**. Dấu nhắc đúng phải có dạng:
-
-```text
-PS E:\Code\C++\ESP32S3_SAEMS\Smart_Agriculture_Environmental_Monitor_System\merge_github>
-```
-
-Nếu đang ở Command Prompt với dấu nhắc `C:\...>`, nhập:
-
-```text
-C:\...> powershell
-PS C:\...> Set-Location 'E:\Code\C++\ESP32S3_SAEMS\Smart_Agriculture_Environmental_Monitor_System\merge_github'
-```
-
-Sau khi dấu nhắc đổi thành `PS ...>`, mới chạy các lệnh `.ps1` trong tài liệu.
-Không chạy trực tiếp `.ps1` tại CMD vì máy đang liên kết đuôi này với Node.js,
-dẫn đến lỗi `SyntaxError: Unexpected token '<'`.
-
-Riêng device đã có wrapper dùng trực tiếp từ CMD:
-
-```bat
-scripts\windows\run_device.cmd -Action Flash -PowerProfile Direct
-```
-
-## 1. Chuẩn bị trước khi demo
-
-- Cắm ESP32-S3 bằng cáp USB dữ liệu; mặc định script dùng `COM3`.
-- Đóng Serial Monitor/terminal khác đang giữ COM3.
-- Ngắt tải bơm khỏi relay trong các bài test chưa nghiệm thu công suất.
-- Pi 4, MQTT ingestor, SQLite API và Tailscale Funnel phải đang chạy.
-- Pixel 6 emulator phải được khởi động trong Android Studio Device Manager.
-- Khi test A24, bật USB debugging và chấp nhận hộp thoại cấp quyền ADB.
-- Không commit `.local/device-access.json` hoặc credentials Wi-Fi/MQTT.
-
-Kiểm tra thiết bị Android:
+Bản Windows (PowerShell) của [`scripts/linux/RUN-DEMO.md`](../linux/RUN-DEMO.md). Mọi lệnh
+chạy bằng **PowerShell** từ **thư mục gốc repo**:
 
 ```powershell
-& 'C:\Users\Tien An\AppData\Local\Android\Sdk\platform-tools\adb.exe' devices
+Set-Location 'D:\Workspace\10_Projects\HCMUT\HK261\Embedded_System\Assignment\Smart_Agriculture_Environmental_Monitor_System'
 ```
 
-Phải thấy một dòng `emulator-... device` cho Pixel 6 và một serial không bắt đầu
-bằng `emulator-` cho Samsung A24.
+> [!NOTE]
+> Không chạy trực tiếp `.ps1` trong Command Prompt (`cmd.exe`). Riêng thiết bị có wrapper `.cmd`:
+> `scripts\windows\run_device.cmd -Action Flash -PowerProfile Direct`
 
-## 2. Một firmware, ba mode runtime
+| Script | Việc |
+|---|---|
+| `scripts\windows\run_device.ps1` | Build/flash firmware, đọc log ESP32 (`Build`, `Flash`, `Read`, `Monitor`) |
+| `scripts\windows\run_server.ps1` | Kiểm tra server, xem dữ liệu, tắt/bật broker giả lập mất server (`Check`, `Watch`, `Logs`, `Db`, `Services`, `Gaps`, `Power`, `BrokerStop`, `BrokerStart`) |
+| `scripts\windows\run_app.ps1` | Build/cài/chạy app Flutter (`Build`, `Install`, `Run`) |
+| `scripts\windows\phone_ap_test.ps1` | Đổi mạng điện thoại cho demo Wi-Fi AP và khôi phục (`Connect`, `Restore`) |
+| `scripts\windows\phone_ble_test.ps1` | Cô lập mạng điện thoại cho demo BLE và khôi phục (`Isolate`, `Restore`) |
+| `scripts\windows\power_mode.ps1` | Đổi power mode qua Wi-Fi AP khi không có server |
+| `scripts\windows\soil_calibration.ps1` | Đọc và hiệu chuẩn cảm biến đất LM393 qua Wi-Fi AP |
 
-| Mode | Cơ chế năng lượng | BLE/AP | Dùng khi |
-| --- | --- | --- | --- |
-| `Direct` | Wi-Fi modem power-save | Bật | Demo server, BLE, Wi-Fi AP, cấu hình |
-| `Light` | DFS, automatic Light Sleep, tickless idle | Bật | Thử giảm điện nhưng vẫn giữ kết nối |
-| `Battery` | Timer Deep Sleep giữa các chu kỳ | Có trong cửa sổ thức | Chạy pin và test offline/reconnect |
+## 0. Trước khi demo
 
-Ba mode đều nằm trong cùng binary. Dùng `Direct` cho demo tổng thể trước, sau đó
-chuyển mode qua app BLE/AP; không build hoặc flash lại. Ở Battery, ngắt BLE sau
-khi lưu cấu hình vì một kết nối BLE đang hoạt động sẽ hoãn Deep Sleep.
+1. Kiểm tra Pi và server:
+   ```powershell
+   .\scripts\windows\run_server.ps1 -Action Services   # 5 service phải "active" (cần Tailscale + SSH)
+   .\scripts\windows\run_server.ps1 -Action Check      # server ok + bản ghi mới nhất (cần .local\device-access.json)
+   ```
+2. Kiểm tra phần cứng & kết nối:
+   - ESP32-S3 cắm cáp USB dữ liệu (mặc định `COM16`; nếu cổng khác, thêm `-Port COMx`).
+   - Ngắt tải máy bơm khỏi relay khi chưa nghiệm thu công suất.
+   - Đảm bảo `.local\device-access.json`, `.local\firmware-ap-access.json` và cấu hình Wi-Fi đã sẵn sàng trước khi `Flash`.
+   - Nếu dùng SSH tới Pi (`100.104.200.110`), đăng nhập Tailscale trên Windows (`tailscale up` hoặc qua icon Tailscale ở khay hệ thống).
+3. Nếu cần build & flash lại firmware:
+   ```powershell
+   .\scripts\windows\run_device.ps1 -Action Build -PowerProfile Direct
+   .\scripts\windows\run_device.ps1 -Action Flash -PowerProfile Direct
+   ```
+   *(Một firmware chứa đủ `direct`, `light`, `battery`; đổi mode lúc chạy không cần flash lại.)*
 
-## 3. Build và flash firmware một lần
-
-PowerShell:
+Mở **2 cửa sổ PowerShell** tại thư mục gốc repo và để chạy suốt buổi demo:
 
 ```powershell
-.\scripts\windows\run_device.ps1 -Action Build -PowerProfile Direct
-.\scripts\windows\run_device.ps1 -Action Flash -PowerProfile Direct
-```
-
-Hoặc từ CMD:
-
-```bat
-scripts\windows\run_device.cmd -Action Build -PowerProfile Direct
-scripts\windows\run_device.cmd -Action Flash -PowerProfile Direct
-```
-
-Luồng flash bình thường chỉ đọc probe bảng phân vùng/NVS 28 KiB. Nó không backup
-toàn bộ 16 MB. Chỉ thêm `-FullBackup` khi chủ động muốn backup toàn flash và chấp
-nhận chờ lâu.
-
-Kết quả đạt:
-
-```text
-BUILD OK: firmware/esp32s3/build-internet/saems_esp32s3.bin
-FLASH OK: SAEMS firmware written to ESP32-S3.
-```
-
-Nếu board không phải COM3, thêm `-Port COMx` vào mọi lệnh device.
-
-`-PowerProfile Direct` chỉ đặt mode mặc định khi NVS chưa có `power_mode`. Binary
-này vẫn chứa đầy đủ Direct, Light Sleep và Deep Sleep.
-
-## 4. Demo online: Device → MQTT TLS → Pi → HTTPS → App
-
-Mở ba PowerShell tại thư mục `merge_github`.
-
-### Terminal 1 — log firmware ESP32
-
-```powershell
+# Terminal 1 — log ESP32 (thoát: Ctrl+])
 .\scripts\windows\run_device.ps1 -Action Monitor
-```
 
-Thoát ESP-IDF monitor bằng `Ctrl+]`. Có thể dùng bản đọc hữu hạn thay thế:
-
-```powershell
-.\scripts\windows\run_device.ps1 -Action Read -Seconds 60
-```
-
-Log đạt cần có cảm biến thật, sample mới và MQTT kết nối/publish; không được có
-`Hello world!` hoặc `data_mode: mock`.
-
-### Terminal 2 — dữ liệu server qua Internet
-
-```powershell
+# Terminal 2 — mỗi bản ghi mới về server một dòng (thoát: Ctrl+C)
 .\scripts\windows\run_server.ps1 -Action Watch
 ```
 
-`Watch` gọi HTTPS API công khai và hiển thị bản ghi mới từ SQLite mỗi hai giây;
-không cần SSH hoặc cùng Wi-Fi với Pi. Kiểm tra nhanh một lần:
+Chứng minh có server thật (mở thêm khi cần):
+  Sau khi SSH vào Pi (ssh admin@100.104.200.110), bạn chạy một trong các lệnh sau để xem tên model đầy đủ của Raspberry Pi:
+
+  1. Xem trực tiếp tên model đầy đủ (chuẩn nhất):
+    tr -d '\0' < /proc/device-tree/model; echo
+  (Ví dụ sẽ in ra dạng Raspberry Pi 4 Model B Rev 1.5.)
+  2. Hoặc xem kèm mã phần cứng & revision:
+    grep -E "Model|Revision|Hardware" /proc/cpuinfo
+
+  3. Nếu muốn xem thêm dung lượng RAM, kiến trúc CPU và hệ điều hành:
+    free -h && uname -m && grep PRETTY_NAME /etc/os-release
 
 ```powershell
-.\scripts\windows\run_server.ps1 -Action Check
-```
-
-Muốn xem riêng từng lớp trên Pi:
-
-```powershell
-# MQTT broker, ingestor và API journal theo thời gian thực
+# Terminal 3 — log broker, ingestor, API trên Pi (journalctl)
 .\scripts\windows\run_server.ps1 -Action Logs
 
-# Năm dòng SQLite mới nhất, cập nhật liên tục
+# Terminal 4 — 5 dòng SQLite mới nhất trên Pi, received_at do Pi ghi
 .\scripts\windows\run_server.ps1 -Action Db
-
-# Trạng thái service
-.\scripts\windows\run_server.ps1 -Action Services
 ```
 
-`Logs`, `Db` và `Services` dùng SSH, mặc định `admin@192.168.1.4`, nên laptop phải
-truy cập được LAN của Pi hoặc phải truyền `-PiHost` là địa chỉ SSH hợp lệ. Nếu SSH
-lỗi nhưng `Watch` vẫn có dữ liệu thì HTTPS Internet vẫn hoạt động bình thường.
+- Dashboard web của server: <https://admin.tailb1f0ba.ts.net/> (đăng nhập user `admin`). Mở được từ máy bất kỳ có Internet, kể cả điện thoại chỉ dùng 4G.
+- Tài liệu API (OpenAPI/Swagger, cũng cần đăng nhập): <https://admin.tailb1f0ba.ts.net/docs#/>.
 
-### Terminal 3 — app trên Pixel 6
+Cùng một `seq` phải xuất hiện lần lượt ở T1 → T3 → T4 → app/dashboard.
 
-Khởi động Pixel 6 trong Android Studio trước, sau đó chạy:
+## 1. Online: ESP32 → MQTT TLS → Pi → HTTPS → App
+
+1. Mở app trên điện thoại/emulator (hoặc chạy `.\scripts\windows\run_app.ps1 -Action Run -Target Pixel6`).
+2. Đăng nhập user `admin` (mật khẩu đã cấu hình trên Pi).
+3. **Settings** → chọn nguồn **Server** (`https://admin.tailb1f0ba.ts.net`, `farm-01`).
+4. Dashboard hiện nhiệt độ, độ ẩm, ánh sáng; `data_mode = real`.
+
+Đạt khi số trên app khớp dòng mới nhất ở T2, `seq` ở T1 và T2 tăng đều, LED ESP32 **xanh lá**.
+
+## 2. Wi-Fi AP trực tiếp (không cần server)
 
 ```powershell
-.\scripts\windows\run_app.ps1 -Action Run -Target Pixel6
+.\scripts\windows\phone_ap_test.ps1 -Action Connect   # tắt mobile data, nối điện thoại vào SAEMS-farm-01
 ```
 
-Lệnh được nhập trong PowerShell trên laptop. Khi màn hình Pixel 6 hiện ra, dùng
-chuột thao tác trực tiếp trên màn hình emulator. Giữ terminal mở để xem Flutter
-log; nhấn `q` trong terminal khi muốn dừng app.
+Trên app: **Kết nối trực tiếp → Dùng Wi-Fi trực tiếp**, nhập mã thiết bị (= mật khẩu AP trong `.local\firmware-ap-access.json`), quay lại Dashboard làm mới, rồi **Đọc cấu hình thiết bị**.
+Đạt khi app đọc được telemetry/cấu hình từ `http://192.168.4.1` lúc mobile data tắt; LED **xanh dương**. Không gửi lệnh bật relay.
 
-Trong app chọn nguồn `Server`, làm mới Dashboard và mở History. Demo online đạt
-khi `farm-01`, `boot_id`, `seq`, nhiệt độ, độ ẩm, ánh sáng và độ ẩm đất khớp với
-terminal server. `soil_moisture_pct` chỉ có giá trị sau khi hiệu chuẩn LM393.
-
-## 5. Demo Wi-Fi AP offline trên A24
-
-Điều kiện: firmware đang là `Direct`, A24 nối USB debugging và app đã được cài.
-Không cần tắt Pi; script sẽ tắt mobile data của A24 và yêu cầu điện thoại nối AP
-của ESP32.
-
-```powershell
-.\scripts\windows\phone_ap_test.ps1 -Action Connect
-```
-
-Nếu Android chưa tự nối, mở Wi-Fi trên A24 và chọn SSID `SAEMS-farm-01`. Sau đó
-trong app:
-
-1. Mở `Kết nối trực tiếp`.
-2. Chọn `Dùng Wi-Fi trực tiếp`.
-3. Quay lại Dashboard và làm mới.
-4. Mở `Cấu hình Wi-Fi / MQTT cho ESP32`.
-5. Chọn `Đọc cấu hình thiết bị`.
-
-Đạt khi app đọc telemetry và cấu hình từ `http://192.168.4.1` trong lúc mobile
-data tắt. Không gửi lệnh bật relay.
-
-Khôi phục mạng A24:
+Khôi phục mạng điện thoại:
 
 ```powershell
 .\scripts\windows\phone_ap_test.ps1 -Action Restore
 ```
 
-## 6. Demo BLE offline trên A24
+## 3. BLE trực tiếp
 
-Điều kiện: firmware `Direct`; Bluetooth trên A24 phải bật. Script sẽ tắt Wi-Fi và
-mobile data nhưng không tự bật Bluetooth.
+Bật Bluetooth trên điện thoại, sau đó chạy:
 
 ```powershell
-.\scripts\windows\phone_ble_test.ps1 -Action Isolate
+.\scripts\windows\phone_ble_test.ps1 -Action Isolate   # tắt Wi-Fi + mobile data; giữ Bluetooth bật
 ```
 
-Trong app:
+Trên app: **Kết nối trực tiếp → Quét ESP32 → SAEMS-farm-01**. Android hỏi passkey 6 số: số này in trong log T1 (tìm `passkey`). Đạt khi Dashboard có telemetry lúc Wi-Fi và mobile data đều tắt.
 
-1. Mở `Kết nối trực tiếp`.
-2. Chọn `Quét ESP32`.
-3. Chọn `SAEMS-farm-01` và chấp nhận pairing nếu Android hỏi.
-4. Quay lại Dashboard, làm mới và kiểm tra telemetry.
-5. Mở màn hình provisioning và đọc cấu hình qua BLE.
-
-Đạt khi app vẫn đọc được telemetry/config trong lúc Wi-Fi và mobile data đều tắt.
-Không gửi lệnh relay.
-
-Khôi phục mạng A24:
+Khôi phục mạng điện thoại:
 
 ```powershell
 .\scripts\windows\phone_ble_test.ps1 -Action Restore
 ```
 
-## 7. Hiệu chuẩn LM393
+## 4. Bài test Giai đoạn 4 của PRD: mất server → offline → gửi bù
 
-Chỉ thực hiện khi que đo đã gắn, AO nối GPIO4 và module cấp 3,3 V. Đo hai mốc của
-chính mẫu đất/que đang dùng:
+```powershell
+.\scripts\windows\run_server.ps1 -Action BrokerStop   # giả lập server sập; hỏi mật khẩu sudo của admin trên Pi
+```
 
-- `DryRaw`: mốc khô quy ước.
-- `WetRaw`: mốc ướt quy ước.
+1. T1: ESP32 vẫn lấy mẫu, `pending` tăng; LED **vàng nhấp nháy**. T2 báo không có bản ghi mới.
+2. Trong lúc server tắt, điện thoại xem dữ liệu trực tiếp qua Wi-Fi AP hoặc BLE (mục 2 hoặc 3).
+3. Sau 2–3 chu kỳ:
+   ```powershell
+   .\scripts\windows\run_server.ps1 -Action BrokerStart
+   ```
+4. T1: MQTT nối lại, `SYNC_MANAGER: Sync ... pending=` giảm về 0; LED **tím** rồi **xanh lá**.
+5. Kiểm tra không mất bản ghi (cột `missing` phải là 0):
+   ```powershell
+   .\scripts\windows\run_server.ps1 -Action Gaps
+   ```
 
-Laptop phải kết nối trực tiếp Wi-Fi `SAEMS-farm-01`; nếu không script sẽ dừng với
-thông báo `Laptop is not connected to the ESP32 AP`.
+Bản có báo cáo tự động (ĐẠT/KHÔNG ĐẠT, ghi Markdown):
 
-Đọc trạng thái hiện tại:
+```powershell
+.\services\mini-server\.venv\Scripts\python.exe .\scripts\acceptance\stage4_resilience.py --ssh admin@100.104.200.110 --offline-minutes 3
+```
+
+## 5. Cảnh báo Telegram
+
+Trên app: **Thiết bị → Ngưỡng & chu kỳ**, đặt `temp_max` thấp hơn nhiệt độ phòng → Telegram báo, Dashboard có chip cảnh báo, T2 cột `alarm` khác 0. Trả ngưỡng về cũ → tin "đã trở lại bình thường".
+
+## 6. Đổi chế độ năng lượng (không flash lại)
+
+Nên đổi **qua server**: lệnh được lưu trên server (MQTT retained), ESP32 nhận ngay lần nối MQTT kế tiếp, kể cả khi đang Deep Sleep. Không cần nối Wi-Fi AP, laptop vẫn ở Wi-Fi thường.
+
+```powershell
+.\scripts\windows\run_server.ps1 -Action Power                                          # đọc mode/chu kỳ server đang quản lý
+.\scripts\windows\run_server.ps1 -Action Power -PowerMode light                         # Light Sleep, giữ chu kỳ cũ
+.\scripts\windows\run_server.ps1 -Action Power -PowerMode battery -TelemetryIntervalSeconds 60   # Deep Sleep, chu kỳ 60 s
+.\scripts\windows\run_server.ps1 -Action Power -PowerMode direct -TelemetryIntervalSeconds 10    # trở lại Direct, chu kỳ 10 s
+```
+
+Lệnh chờ tới khi `sync_state = applied` (ở Battery có thể mất tới một chu kỳ ngủ) và giữ nguyên ngưỡng đã lưu. Trên app: nguồn **Server → Thiết bị → Ngưỡng & chu kỳ → Chế độ năng lượng → Lưu**. T1 in dòng `Power profile` ở chu kỳ lấy mẫu kế tiếp.
+
+Đổi trực tiếp qua Wi-Fi AP (`.\scripts\windows\power_mode.ps1 -Action Set -Mode ...`) chỉ dùng khi không có server (laptop phải nối Wi-Fi `SAEMS-farm-01`).
+
+## 7. Hiệu chuẩn cảm biến đất LM393 (khi có que đo hoạt động)
+
+Laptop phải kết nối Wi-Fi `SAEMS-farm-01`:
 
 ```powershell
 .\scripts\windows\soil_calibration.ps1 -Action Read
-```
-
-Nếu `4095` và `2080` đúng là hai mốc đã đo thật của bạn:
-
-```powershell
 .\scripts\windows\soil_calibration.ps1 -Action Calibrate -DryRaw 4095 -WetRaw 2080
 ```
 
-Sau thông báo `Calibration persisted and verified`, nhấn EN/reset ESP32. Không
-cần build/flash lại chỉ để áp dụng mốc. Đạt khi telemetry có `soil_raw`,
-`soil_moisture_pct` và `sensor_status.soil=ok`; phần trăm phải thay đổi hợp lý khi
-độ ẩm thay đổi.
+Nhấn EN/reset ESP32 sau khi lưu. Không cần flash lại.
 
-## 8. Demo Offline Resilience và gửi bù
+## 8. Lỗi thường gặp
 
-Dùng `Direct` để dễ quan sát liên tục:
+| Hiện tượng | Cách xử lý |
+|---|---|
+| `SyntaxError: Unexpected token '<'` khi chạy `.ps1` | Đang chạy trong CMD; chuyển sang PowerShell (`powershell`) hoặc dùng `run_device.cmd` |
+| `COM16 is listed but cannot be opened` | Đóng Serial Monitor/terminal khác đang giữ `COM16`, rút/cắm lại cáp USB |
+| `API watch failed` | Server đang tắt (đúng lúc test mục 4) hoặc thiếu/sai token trong `.local\device-access.json` |
+| `SSH ... failed` | Kiểm tra Tailscale đã đăng nhập trên Windows (`tailscale status`) và đúng `-PiHost 100.104.200.110` |
+| `Laptop is not connected to the ESP32 AP` | Nối laptop vào Wi-Fi `SAEMS-farm-01` trước khi chạy `soil_calibration.ps1` / `power_mode.ps1` |
+| Độ ẩm đất luôn 0 %, `soil_raw=4095` | Module/dây LM393 hỏng hoặc chân AO chưa vào GPIO4 |
 
-1. Mở device `Monitor` và server `Watch`.
-2. Xác nhận `pending=0`, server đang nhận sequence mới.
-3. Ngắt Wi-Fi/router mà ESP32 đang dùng hoặc ngắt Internet của Pi trong 2-3 chu kỳ.
-4. Không reset/flash ESP32. Quan sát firmware vẫn đọc sensor và `pending` tăng.
-5. Khôi phục mạng/server.
-6. Quan sát MQTT tự reconnect, dữ liệu cũ được PUBACK và `pending` giảm về 0.
-7. Kiểm tra `Watch` hoặc `Db`: sequence đã lưu phải xuất hiện trước sequence mới.
+## 9. Tiêu chí kết luận
 
-Firmware lưu tối đa 32 bản ghi trong FIFO NVS. Test ngắn phải nhỏ hơn giới hạn
-này; queue 32 mẫu không phải bộ nhớ vô hạn.
-
-## 9. Demo Light Sleep
-
-Light Sleep vẫn giữ BLE/AP, nhưng các kết nối đang hoạt động có thể làm hệ thống
-ngủ ít hơn. Ưu tiên dùng A24 qua BLE: laptop vẫn giữ Wi-Fi rooftop, không cần nối
-AP ESP32. Nếu app chưa có ô `Chế độ năng lượng`, cài/chạy lại source app mới:
-
-```powershell
-.\scripts\windows\run_app.ps1 -Action Run -Target A24
-```
-
-Trên A24: `Kết nối trực tiếp` → quét/chọn `SAEMS-farm-01` → `Cấu hình Wi-Fi /
-MQTT cho ESP32` → `Đọc cấu hình thiết bị` → chọn `Light Sleep` → lưu. Sau khi lưu,
-ngắt BLE để giảm hoạt động nền rồi đọc UART trên laptop:
-
-```powershell
-.\scripts\windows\run_device.ps1 -Action Read -Seconds 60
-```
-
-Chỉ dùng phương án PowerShell dưới đây khi chủ động nối laptop vào Wi-Fi
-`SAEMS-farm-01`; lúc đó laptop có thể tạm mất Internet/rooftop nhưng lệnh là local
-và không cần server:
-
-```powershell
-.\scripts\windows\power_mode.ps1 -Action Set -Mode Light
-.\scripts\windows\run_device.ps1 -Action Read -Seconds 60
-```
-
-Log cần có:
-
-```text
-Power mode applied at sample boundary: direct -> light
-Idle ... seconds; automatic light sleep enabled ...
-```
-
-## 10. Demo Battery/Deep Sleep
-
-Trong app đang kết nối BLE/AP, đặt chu kỳ telemetry từ 60 giây trở lên, chọn
-`Battery – Deep Sleep`, lưu rồi ngắt BLE. Không flash lại. Qua AP có thể dùng:
-
-```powershell
-.\scripts\windows\power_mode.ps1 -Action Set -Mode Battery -TelemetryIntervalSeconds 60
-.\scripts\windows\run_device.ps1 -Action Read -Seconds 120
-```
-
-Battery thực hiện: thức dậy → đọc sensor → lưu NVS → cho BLE/AP hoạt động tối thiểu
-10 giây và thử sync tối đa 15 giây →
-tắt relay → dừng Wi-Fi → Deep Sleep. Khi server mất mạng, dữ liệu vẫn chờ trong
-NVS và thiết bị vẫn ngủ thay vì treo.
-
-Log đạt lần đầu:
-
-```text
-Wake reason: cold-boot-or-reset
-Power profile initialized: deep-sleep
-Battery window ended: pending=... maintenance=10s deadline=15s
-Sample captured: ... pending=...
-Entering deep sleep for ... seconds
-```
-
-Log đạt sau khi RTC timer đánh thức:
-
-```text
-Wake reason: timer
-Resumed RTC sequence: boot=... next=... limit=...
-```
-
-Cùng một chuỗi Deep Sleep phải giữ `boot_id`, còn `seq` tăng. `pending>0` trong
-lúc mất mạng là hợp lệ; sau khi mạng trở lại phải giảm về 0. BLE và Wi-Fi AP chỉ
-nhìn thấy khi ESP32 đang thức là hành vi đúng thiết kế.
-
-Muốn nghiệm thu năng lượng thật phải đo dòng ở nguồn board. LED nguồn, USB-UART
-và regulator trên development board vẫn tiêu thụ điện dù chip đang Deep Sleep.
-
-Sau bài test, trong cửa sổ thức Battery kết nối lại BLE/AP và chọn `Direct`; hoặc
-qua AP chạy:
-
-```powershell
-.\scripts\windows\power_mode.ps1 -Action Set -Mode Direct
-```
-
-## 11. Lỗi thường gặp
-
-### `SyntaxError: Unexpected token '<'` và có `Node.js`
-
-Đang chạy `.ps1` từ CMD. Nhập `powershell` trước, hoặc dùng
-`scripts\windows\run_device.cmd` cho các lệnh device. Lỗi xảy ra trước flash nên
-không làm thay đổi ESP32.
-
-### `COM3 is listed but cannot be opened`
-
-Đóng ESP-IDF Monitor, Arduino Serial Monitor và terminal đọc COM3. Rút/cắm lại
-cáp USB dữ liệu, chờ COM3 xuất hiện rồi chạy lại. Chỉ một chương trình được giữ
-cổng serial tại một thời điểm.
-
-### Script bắt đầu backup 16 MB
-
-Bạn đã dùng `-FullBackup` hoặc đang chạy script cũ. Nhấn `Ctrl+C` nếu không chủ
-động backup, rồi chạy lại lệnh không có `-FullBackup`.
-
-### `Invoke-RestMethod ... timed out` khi hiệu chuẩn đất
-
-Laptop chưa nối AP ESP32. Nối `SAEMS-farm-01`, kiểm tra laptop có IP
-`192.168.4.x`, rồi chạy lại.
-
-### `SSH log failed` hoặc `SQLite watch failed`
-
-`Logs/Db/Services` cần SSH tới Pi. Dùng `Watch` để kiểm tra dữ liệu qua HTTPS mà
-không cần SSH; hoặc sửa `-PiHost` thành địa chỉ Pi mà laptop truy cập được.
-
-### Battery không thấy BLE/AP hoặc firmware có vẻ không chạy liên tục
-
-Đúng thiết kế: Battery ngủ sâu và chỉ quảng bá BLE/AP trong cửa sổ thức. Chờ RTC
-wake hoặc nhấn EN một lần, kết nối app và chuyển `power_mode` về `direct`; không
-cần flash lại.
-
-## 12. Tiêu chí kết luận
-
-- Online đạt: ESP32 sensor thật → MQTT TLS → Pi/SQLite → HTTPS API → Pixel 6.
-- Wi-Fi AP đạt: A24 đọc telemetry/config tại `192.168.4.1` khi mobile data tắt.
-- BLE đạt: A24 đọc telemetry/config khi Wi-Fi và mobile data tắt.
-- Offline đạt: ESP32 không treo, pending tăng khi mất mạng và về 0 sau reconnect.
-- Soil đạt: mốc ADC thật đã lưu, phần trăm không còn null và thay đổi hợp lý.
-- Runtime đạt: đổi `direct ↔ light ↔ battery` qua BLE/AP mà không flash lại.
-- Light đạt: automatic Light Sleep được bật giữa các chu kỳ.
-- Battery đạt: timer wake, `boot_id` giữ nguyên, `seq` tăng, pending được gửi bù.
-- Năng lượng chỉ được nghiệm thu hoàn chỉnh sau khi có phép đo dòng thực tế.
-
-Tài liệu chi tiết Power Manager: [power-management-demo.md](../../docs/power-management-demo.md).
+- Online: ESP32 thật → MQTT TLS → Pi/SQLite → HTTPS → app/dashboard.
+- Wi-Fi AP và BLE: app đọc telemetry/cấu hình khi không có Internet.
+- Offline: ESP32 không treo, `pending` tăng khi mất server, về 0 sau khi nối lại, `Gaps` báo `missing = 0`.
+- Cảnh báo: Telegram khi vượt ngưỡng và khi trở lại bình thường.
+- Runtime: đổi `direct ↔ light ↔ battery` qua server/app mà không flash lại.

@@ -22,15 +22,21 @@ private = repo / ".local"
 private.mkdir(exist_ok=True)
 config_path = repo / "firmware/esp32s3/sdkconfig"
 original_path = repo.parent / "sdkconfig"
+wifi_path = private / "wifi.json"
 old = {}
-for line in original_path.read_text(encoding="utf-8").splitlines():
-    key, separator, value = line.partition("=")
-    if separator and key in (
-        "CONFIG_SMARTFARM_WIFI_SSID", "CONFIG_SMARTFARM_WIFI_PASSWORD"
-    ):
-        old[key] = json.loads(value)
+if original_path.exists():
+    for line in original_path.read_text(encoding="utf-8").splitlines():
+        key, separator, value = line.partition("=")
+        if separator and key in (
+            "CONFIG_SMARTFARM_WIFI_SSID", "CONFIG_SMARTFARM_WIFI_PASSWORD"
+        ):
+            old[key] = json.loads(value)
+elif wifi_path.exists():
+    wifi = json.loads(wifi_path.read_text(encoding="utf-8-sig"))
+    old["CONFIG_SMARTFARM_WIFI_SSID"] = wifi.get("ssid", "")
+    old["CONFIG_SMARTFARM_WIFI_PASSWORD"] = wifi.get("password", "")
 if not old.get("CONFIG_SMARTFARM_WIFI_SSID"):
-    raise RuntimeError("No existing Wi-Fi SSID; configure locally before flash")
+    raise RuntimeError("No existing Wi-Fi SSID; configure .local/wifi.json before flash")
 access = json.loads((private / "device-access.json").read_text(encoding="utf-8-sig"))
 ap_path = private / "firmware-ap-access.json"
 if ap_path.exists():

@@ -3,15 +3,15 @@
     Build or run the SAEMS Flutter app with real Internet server data.
 
 .EXAMPLE
-    .\scripts\windows\run_app.ps1 -Action Run -Target A24
+    .\scripts\windows\run_app.ps1 -Action Run -Target Phone
     .\scripts\windows\run_app.ps1 -Action Run -Target Pixel6
     .\scripts\windows\run_app.ps1 -Action Build
 #>
 param(
     [ValidateSet('Build', 'Install', 'Run')]
     [string]$Action = 'Run',
-    [ValidateSet('A24', 'Pixel6')]
-    [string]$Target = 'A24',
+    [ValidateSet('Phone', 'A24', 'Pixel6')]
+    [string]$Target = 'Phone',
     [string]$Serial,
     [switch]$Mock
 )
@@ -19,14 +19,34 @@ param(
 $ErrorActionPreference = 'Stop'
 $saemsRepo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $saemsApp = Join-Path $saemsRepo 'mobile\saems_app'
-$saemsFlutter = 'C:\puro-smartfarm\envs\smartfarm\flutter\bin\flutter.bat'
-$saemsAdb = 'C:\Users\Tien An\AppData\Local\Android\Sdk\platform-tools\adb.exe'
-$env:PUB_CACHE = 'C:\puro-smartfarm\shared\pub_cache'
-$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
-$env:ANDROID_HOME = 'C:\Users\Tien An\AppData\Local\Android\Sdk'
+$saemsFlutter = @('D:\SAEMS_Tools\flutter\bin\flutter.bat', 'C:\flutter\bin\flutter.bat', 'C:\puro-smartfarm\envs\smartfarm\flutter\bin\flutter.bat') |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+$saemsAndroidSdk = @(
+    'D:\SAEMS_Tools\Android\Sdk',
+    $env:ANDROID_HOME,
+    (Join-Path $env:LOCALAPPDATA 'Android\Sdk'),
+    'C:\Users\Tien An\AppData\Local\Android\Sdk'
+) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+$saemsJavaHome = @(
+    'D:\SAEMS_Tools\jdk-17',
+    (Join-Path $env:LOCALAPPDATA 'Programs\jdk-17'),
+    'C:\Program Files\Android\Android Studio\jbr',
+    $env:JAVA_HOME
+) | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'bin\java.exe')) } | Select-Object -First 1
+$saemsAdb = if ($saemsAndroidSdk) { Join-Path $saemsAndroidSdk 'platform-tools\adb.exe' } else { '' }
+if (Test-Path -LiteralPath 'D:\SAEMS_Tools\pub_cache') {
+    $env:PUB_CACHE = 'D:\SAEMS_Tools\pub_cache'
+} elseif (Test-Path -LiteralPath 'C:\puro-smartfarm\shared\pub_cache') {
+    $env:PUB_CACHE = 'C:\puro-smartfarm\shared\pub_cache'
+}
+if (Test-Path -LiteralPath 'D:\SAEMS_Tools\gradle_home') {
+    $env:GRADLE_USER_HOME = 'D:\SAEMS_Tools\gradle_home'
+}
+if ($saemsJavaHome) { $env:JAVA_HOME = $saemsJavaHome }
+if ($saemsAndroidSdk) { $env:ANDROID_HOME = $saemsAndroidSdk }
 
-if (-not (Test-Path -LiteralPath $saemsFlutter)) { throw 'Flutter was not found.' }
-if (-not (Test-Path -LiteralPath $saemsAdb)) { throw 'Android SDK/ADB was not found.' }
+if (-not $saemsFlutter -or -not (Test-Path -LiteralPath $saemsFlutter)) { throw 'Flutter was not found.' }
+if (-not $saemsAdb -or -not (Test-Path -LiteralPath $saemsAdb)) { throw 'Android SDK/ADB was not found.' }
 
 function Resolve-SaemsSerial {
     if ($Serial) { return $Serial }

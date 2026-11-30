@@ -5,7 +5,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$saemsAdb = 'C:\Users\Tien An\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+$saemsAdb = @(
+    'D:\SAEMS_Tools\Android\Sdk\platform-tools\adb.exe',
+    (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
+    'C:\Users\Tien An\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 $saemsRepo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $saemsStatePath = Join-Path $saemsRepo '.local\phone-network-before-ble.json'
 

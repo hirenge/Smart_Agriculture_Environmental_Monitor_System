@@ -16,7 +16,7 @@
 param(
     [ValidateSet('Build', 'Flash', 'Read', 'Monitor')]
     [string]$Action = 'Build',
-    [string]$Port = 'COM3',
+    [string]$Port = 'COM16',
     [switch]$NoSoilRaw,
     [switch]$FullBackup,
     [ValidateSet('Direct', 'Light', 'Battery')]
@@ -32,8 +32,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $saemsRepo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $saemsFirmware = Join-Path $saemsRepo 'firmware\esp32s3'
-$saemsPython = 'C:\Espressif\tools\python\v6.0.3\venv\Scripts\python.exe'
-$saemsIdfProfile = 'C:\Espressif\tools\Microsoft.v6.0.3.PowerShell_profile.ps1'
 $saemsIdfRunner = Join-Path $saemsRepo 'scripts\windows\idf_private.py'
 $saemsPrepare = Join-Path $saemsRepo 'scripts\windows\prepare_firmware_acceptance.py'
 $saemsReader = Join-Path $saemsRepo 'scripts\windows\read_device_log.py'
@@ -41,11 +39,28 @@ $saemsMigration = Join-Path $saemsRepo 'scripts\windows\check_flash_migration.py
 $saemsBuild = Join-Path $saemsFirmware 'build-internet'
 $saemsLocal = Join-Path $saemsRepo '.local'
 
-if (-not (Test-Path -LiteralPath $saemsIdfProfile)) {
-    throw "ESP-IDF profile not found: $saemsIdfProfile"
+$saemsIdfProfile = 'C:\Espressif\tools\Microsoft.v6.0.3.PowerShell_profile.ps1'
+$saemsIdfRoot = if ($env:IDF_PATH -and (Test-Path -LiteralPath (Join-Path $env:IDF_PATH 'export.ps1'))) {
+    $env:IDF_PATH
+} else {
+    'C:\esp\v6.0.3\esp-idf'
 }
-. $saemsIdfProfile | Out-Null
-$env:IDF_PYTHON_ENV_PATH = 'C:\Espressif\tools\python\v6.0.3\venv'
+$saemsExportScript = Join-Path $saemsIdfRoot 'export.ps1'
+
+if (Test-Path -LiteralPath $saemsIdfProfile) {
+    . $saemsIdfProfile | Out-Null
+    $saemsPython = 'C:\Espressif\tools\python\v6.0.3\venv\Scripts\python.exe'
+    $env:IDF_PYTHON_ENV_PATH = 'C:\Espressif\tools\python\v6.0.3\venv'
+} elseif (Test-Path -LiteralPath $saemsExportScript) {
+    $env:IDF_PATH = $saemsIdfRoot
+    . $saemsExportScript | Out-Null
+    if (-not $env:IDF_PYTHON_ENV_PATH) {
+        throw 'IDF_PYTHON_ENV_PATH was not set by ESP-IDF export.ps1.'
+    }
+    $saemsPython = Join-Path $env:IDF_PYTHON_ENV_PATH 'Scripts\python.exe'
+} else {
+    throw "ESP-IDF not found. Checked $saemsIdfProfile and $saemsExportScript"
+}
 
 function Stop-Saems([string]$saemsMessage) {
     throw "[SAEMS device] $saemsMessage"

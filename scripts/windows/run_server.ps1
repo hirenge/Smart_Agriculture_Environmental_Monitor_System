@@ -7,15 +7,22 @@
     .\scripts\windows\run_server.ps1 -Action Watch
     .\scripts\windows\run_server.ps1 -Action Logs
     .\scripts\windows\run_server.ps1 -Action Db
+    .\scripts\windows\run_server.ps1 -Action Gaps
+    .\scripts\windows\run_server.ps1 -Action Power -PowerMode light
+    .\scripts\windows\run_server.ps1 -Action BrokerStop
 #>
 param(
-    [ValidateSet('Check', 'Latest', 'Watch', 'Logs', 'Db', 'Services')]
+    [ValidateSet('Check', 'Latest', 'Watch', 'Logs', 'Db', 'Services', 'Gaps', 'Power', 'BrokerStop', 'BrokerStart')]
     [string]$Action = 'Check',
     [string]$ApiBase = 'https://admin.tailb1f0ba.ts.net',
-    [string]$PiHost = '192.168.1.4',
+    [string]$PiHost = '100.104.200.110',
     [string]$PiUser = 'admin',
     [ValidateRange(1, 60)]
-    [int]$IntervalSeconds = 2
+    [int]$IntervalSeconds = 2,
+    [ValidateSet('', 'direct', 'light', 'battery')]
+    [string]$PowerMode = '',
+    [ValidateRange(0, 3600)]
+    [int]$TelemetryIntervalSeconds = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -91,5 +98,56 @@ switch ($Action) {
         Write-Host 'If SSH asks for the Pi password, type it and press Enter; password characters are hidden.'
         & ssh -o ConnectTimeout=10 "$PiUser@$PiHost" 'systemctl is-active saems-mqtt saems-ingestor saems-legacy-ingestor saems-api tailscaled'
         if ($LASTEXITCODE -ne 0) { throw "Service status check failed for $PiUser@$PiHost." }
+    }
+    'Gaps' {
+        $saemsGapQuery = "sqlite3 -header -column /home/admin/saems-mini-server/data/telemetry.db ""SELECT boot_id, COUNT(*) AS rows, MIN(seq) AS first_seq, MAX(seq) AS last_seq, MAX(seq)-MIN(seq)+1-COUNT(DISTINCT seq) AS missing, MAX(received_at) AS last_rx FROM telemetry WHERE device_id='farm-01' GROUP BY boot_id ORDER BY last_rx DESC LIMIT 3;"""
+        & ssh -o ConnectTimeout=10 "$PiUser@$PiHost" $saemsGapQuery
+        if ($LASTEXITCODE -ne 0) { throw "Gap check failed for $PiUser@$PiHost." }
+        Write-Host 'missing = 0 means no record was lost for that boot.'
+    }
+    'Power' {
+        $saemsHeaders = Get-SaemsHeaders
+        $saemsCfgUrl = "$ApiBase/api/v1/devices/farm-01/configuration"
+        $saemsCurrent = Invoke-RestMethod $saemsCfgUrl -Headers $saemsHeaders -TimeoutSec 15
+        if ($PowerMode) {
+            $saemsBody = $saemsCurrent.configuration | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+            $saemsBody | Add-Member -NotePropertyName 'power_mode' -NotePropertyValue $PowerMode -Force
+            if ($TelemetryIntervalSeconds -gt 0) {
+                $saemsBody | Add-Member -NotePropertyName 'telemetry_interval_s' -NotePropertyValue $TelemetryIntervalSeconds -Force
+            }
+            $saemsJson = $saemsBody | ConvertTo-Json -Depth 5
+            Invoke-RestMethod $saemsCfgUrl -Method Put -Headers $saemsHeaders -ContentType 'application/json' -Body $saemsJson -TimeoutSec 15 | Out-Null
+            Write-Host 'Saved on the server; waiting for the device to apply it (Battery: up to one sleep cycle)...'
+            $saemsState = ''
+            for ($i = 0; $i -lt 90; $i++) {
+                try {
+                    $saemsPoll = Invoke-RestMethod $saemsCfgUrl -Headers $saemsHeaders -TimeoutSec 10
+                    $saemsState = $saemsPoll.sync_state
+                    if ($saemsState -eq 'applied') { break }
+                } catch {}
+                Start-Sleep -Seconds 5
+            }
+            if ($saemsState -ne 'applied') {
+                Write-Warning "Still '$saemsState' after 7.5 min: the device applies on its next sync."
+            }
+            $saemsCurrent = Invoke-RestMethod $saemsCfgUrl -Headers $saemsHeaders -TimeoutSec 15
+        }
+        $saemsCfg = $saemsCurrent.configuration
+        Write-Host "power_mode         $($saemsCfg.power_mode)"
+        Write-Host "interval_s         $($saemsCfg.telemetry_interval_s)"
+        Write-Host "version            $($saemsCurrent.version) (device applied $($saemsCurrent.applied_version))"
+        Write-Host "sync_state         $($saemsCurrent.sync_state)"
+    }
+    'BrokerStop' {
+        & ssh -t -o ConnectTimeout=10 "$PiUser@$PiHost" 'sudo systemctl stop saems-mqtt'
+        $saemsGot = (& ssh -o ConnectTimeout=10 "$PiUser@$PiHost" 'systemctl is-active saems-mqtt')
+        if ($saemsGot -ne 'inactive') { throw "saems-mqtt is '$saemsGot', not 'inactive'." }
+        Write-Host 'saems-mqtt is inactive.'
+    }
+    'BrokerStart' {
+        & ssh -t -o ConnectTimeout=10 "$PiUser@$PiHost" 'sudo systemctl start saems-mqtt'
+        $saemsGot = (& ssh -o ConnectTimeout=10 "$PiUser@$PiHost" 'systemctl is-active saems-mqtt')
+        if ($saemsGot -ne 'active') { throw "saems-mqtt is '$saemsGot', not 'active'." }
+        Write-Host 'saems-mqtt is active.'
     }
 }

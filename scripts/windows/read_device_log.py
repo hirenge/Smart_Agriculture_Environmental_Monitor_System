@@ -8,7 +8,7 @@ import sys
 import serial
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--port", default="COM3")
+parser.add_argument("--port", default="COM16")
 parser.add_argument("--seconds", type=float, default=15)
 parser.add_argument("--output", help="Safe log basename saved under ignored .local")
 args = parser.parse_args()
